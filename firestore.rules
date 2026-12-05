@@ -192,8 +192,9 @@ service cloud.firestore {
     }
 
     function isValidLeaderboardEntry(data) {
-      return data.keys().hasAll(['name', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
-        && data.keys().hasOnly(['name', 'age', 'institution', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
+      return data.keys().hasAll(['uid', 'name', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'age', 'institution', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && (!('age' in data) || (data.age is string && data.age.size() <= 32))
         && (!('institution' in data) || (data.institution is string && data.institution.size() <= 120))
@@ -253,8 +254,17 @@ service cloud.firestore {
     match /leaderboard/{entryId} {
       allow get: if isValidId(entryId);
       allow list: if true;
-      allow create: if isValidId(entryId) && isValidLeaderboardEntry(incoming());
-      allow update: if isAdmin() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && incoming().createdAt == existing().createdAt;
+      allow create: if isSignedIn()
+        && request.auth.token.email_verified == true
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().mode == 'timed';
+      allow update: if isAdmin()
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(entryId);
     }
 

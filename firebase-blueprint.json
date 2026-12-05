@@ -82,9 +82,10 @@
     },
     "LeaderboardScore": {
       "title": "LeaderboardScore",
-      "description": "Publicly visible quiz score submission without sensitive PII.",
+      "description": "Publicly visible professional quiz score submission bound to verified Firebase Auth uid without exposing email PII.",
       "type": "object",
       "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "age": { "type": "string", "maxLength": 32 },
         "institution": { "type": "string", "maxLength": 120 },
@@ -97,7 +98,7 @@
         "dateIso": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "score", "maxScore", "accuracy", "categoryId", "mode", "difficulty", "dateIso", "createdAt"]
+      "required": ["uid", "name", "score", "maxScore", "accuracy", "categoryId", "mode", "difficulty", "dateIso", "createdAt"]
     },
     "AdminUser": {
       "title": "AdminUser",

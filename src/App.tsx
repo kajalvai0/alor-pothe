@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   AnsweredRecord,
   AppView,
@@ -10,10 +11,12 @@ import {
   LearnerProfile,
   MasteryMap,
   QuizConfig,
+  QuizMode,
   QuizQuestion,
   SiteSettings,
   ThemeMode,
 } from './types';
+import { auth, googleProvider } from './firebase';
 import { QUESTIONS as DEFAULT_QUESTIONS } from './data/questions';
 import { CATEGORIES as DEFAULT_CATEGORIES, UI_TEXT } from './data/translations';
 import { DEFAULT_SITE_SETTINGS, DEFAULT_SLIDES } from './data/defaults';
@@ -58,21 +61,17 @@ function shuffleQuestions(list: QuizQuestion[]): QuizQuestion[] {
   return copy;
 }
 
-function isSafeExternalUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
-}
-
 export default function App() {
   const language: Language = 'bn';
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundEnabled());
   const [profile, setProfile] = useState<LearnerProfile>(() => loadProfile());
   const [mastery, setMastery] = useState<MasteryMap>(() => loadMastery());
+
+  // Firebase Auth user state (used for Gmail sign-in on professional quizzes & leaderboard)
+  const [currentUser, setCurrentUser] = useState<User | null>(auth.currentUser);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   // Firestore-backed live state with graceful local defaults
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
@@ -102,6 +101,27 @@ export default function App() {
   const [sessionScore, setSessionScore] = useState(0);
   const [sessionBestStreak, setSessionBestStreak] = useState(0);
   const [sessionCategory, setSessionCategory] = useState<CategoryId | 'all'>('all');
+  const [sessionMode, setSessionMode] = useState<QuizMode>('timed');
+  const [sessionSubmittedToBoard, setSessionSubmittedToBoard] = useState(false);
+
+  // Track Firebase Google/Gmail Auth session
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setCurrentUser(u);
+      if (u?.emailVerified) {
+        setAuthNotice(null);
+        setProfile((prev) => {
+          if (!prev.name.trim() && u.displayName) {
+            const next = { ...prev, name: u.displayName };
+            saveProfile(next);
+            return next;
+          }
+          return prev;
+        });
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Real-time Firestore subscriptions
   useEffect(() => {
@@ -162,8 +182,53 @@ export default function App() {
     });
   };
 
+  const handlePlayerSignIn = async (): Promise<boolean> => {
+    setAuthBusy(true);
+    setAuthNotice(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user?.displayName && !profile.name.trim()) {
+        handleUpdateProfile({ ...profile, name: cred.user.displayName });
+      }
+      return Boolean(cred.user?.emailVerified);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthNotice('জিমেইল লগইন সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      }
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePlayerSignOut = async (): Promise<void> => {
+    setAuthBusy(true);
+    try {
+      await signOut(auth);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const startQuizSession = (overrideConfig?: QuizConfig, asGuest = false) => {
     const activeCfg = overrideConfig ?? config;
+    const isVerifiedUser = Boolean(auth.currentUser?.emailVerified);
+
+    // Require Gmail login for professional timed quiz (leaderboard eligible)
+    if (activeCfg.mode === 'timed' && !isVerifiedUser) {
+      setConfig(activeCfg);
+      setAuthNotice(
+        'পেশাদার কুইজ খেলে লিডারবোর্ডে নাম উঠাতে আপনার জিমেইল অ্যাকাউন্ট দিয়ে লগইন করুন, অথবা লগইন ছাড়াই স্বচ্ছন্দ অনুশীলন বেছে নিন।'
+      );
+      setActiveView('home');
+      window.setTimeout(() => {
+        document.getElementById('quiz-setup-card')?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+      return;
+    }
+
+    setAuthNotice(null);
     if (overrideConfig) {
       setConfig(overrideConfig);
     }
@@ -196,6 +261,8 @@ export default function App() {
     setSessionScore(0);
     setSessionBestStreak(0);
     setSessionCategory(activeCfg.categoryId);
+    setSessionMode(activeCfg.mode);
+    setSessionSubmittedToBoard(false);
     setActiveView('quiz');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -210,33 +277,42 @@ export default function App() {
     setSessionScore(finalScore);
     setSessionBestStreak(bestStreak);
 
+    const canSubmitToBoard =
+      sessionMode === 'timed' && Boolean(auth.currentUser?.emailVerified);
+    setSessionSubmittedToBoard(canSubmitToBoard);
+
     if (records.length > 0) {
       const correctCount = records.filter((r) => r.isCorrect).length;
       const accuracy = Math.round((correctCount / records.length) * 100);
       const t = UI_TEXT[language];
 
-      const payload: Omit<LeaderboardEntry, 'id'> = {
-        name: profile.name.trim() || t.guestNameDefault,
-        age: profile.age.trim(),
-        institution: profile.institution.trim() || t.guestInstitutionDefault,
-        score: finalScore,
-        maxScore: records.length * 10,
-        accuracy,
-        categoryId: sessionCategory,
-        mode: config.mode,
-        difficulty: config.difficulty,
-        dateIso: new Date().toISOString(),
-      };
+      if (canSubmitToBoard && auth.currentUser) {
+        const displayPlayerName =
+          profile.name.trim() || auth.currentUser.displayName?.trim() || t.guestNameDefault;
+        const payload: Omit<LeaderboardEntry, 'id' | 'uid'> = {
+          name: displayPlayerName,
+          age: profile.age.trim(),
+          institution: profile.institution.trim() || t.guestInstitutionDefault,
+          score: finalScore,
+          maxScore: records.length * 10,
+          accuracy,
+          categoryId: sessionCategory,
+          mode: 'timed',
+          difficulty: config.difficulty,
+          dateIso: new Date().toISOString(),
+        };
 
-      // Optimistic local save + Firestore persistence
-      const localUpdated = saveLeaderboardEntry({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        ...payload,
-      });
-      setLeaderboard((prev) => (prev.length > 0 ? prev : localUpdated));
-      submitLeaderboardEntryToDb(payload).catch((err) => {
-        console.warn('Could not persist score to Firestore:', err);
-      });
+        const localUpdated = saveLeaderboardEntry({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          uid: auth.currentUser.uid,
+          ...payload,
+        });
+        setLeaderboard((prev) => (prev.length > 0 ? prev : localUpdated));
+        submitLeaderboardEntryToDb(payload).catch((err) => {
+          console.warn('Could not persist score to Firestore:', err);
+          setSessionSubmittedToBoard(false);
+        });
+      }
 
       setMastery(
         recordMasteryUpdates(
@@ -265,9 +341,10 @@ export default function App() {
   const footerBrand = siteSettings.brandBn;
   const footerCopy = siteSettings.footerCopyrightBn;
   const footerNote = siteSettings.footerContactNoteBn;
-  const safeAttrUrl = isSafeExternalUrl(siteSettings.footerAttributionUrl)
-    ? siteSettings.footerAttributionUrl
-    : 'https://x.com/RSTSBD';
+  const footerAttrLabel =
+    !siteSettings.footerAttributionName || siteSettings.footerAttributionName === '@RSTSBD'
+      ? 'Rstsbd'
+      : siteSettings.footerAttributionName;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F7F4] text-[#17201C] dark:bg-[#0D1311] dark:text-[#EDF2EF]">
@@ -280,20 +357,19 @@ export default function App() {
           setActiveView(view);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onQuickStart={() => startQuizSession(config, !profile.name.trim())}
+        onQuickStart={() => startQuizSession(config, !currentUser?.emailVerified && config.mode === 'relaxed')}
       />
 
       <PreferencesBar
         language={language}
         theme={theme}
         soundEnabled={soundEnabled}
-        activeView={activeView}
+        currentUser={currentUser}
+        authBusy={authBusy}
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onToggleSound={handleToggleSound}
-        onOpenAdmin={() => {
-          setActiveView('admin');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onSignIn={handlePlayerSignIn}
+        onSignOut={handlePlayerSignOut}
       />
 
       <main className="flex-1">
@@ -307,6 +383,12 @@ export default function App() {
             leaderboard={leaderboard}
             profile={profile}
             config={config}
+            currentUser={currentUser}
+            authBusy={authBusy}
+            authNotice={authNotice}
+            onSignIn={handlePlayerSignIn}
+            onSignOut={handlePlayerSignOut}
+            onClearAuthNotice={() => setAuthNotice(null)}
             onUpdateProfile={handleUpdateProfile}
             onUpdateConfig={setConfig}
             onStartQuiz={startQuizSession}
@@ -323,7 +405,7 @@ export default function App() {
             language={language}
             categories={categories}
             questions={sessionQuestions}
-            mode={config.mode}
+            mode={sessionMode}
             soundEnabled={soundEnabled}
             onComplete={handleQuizComplete}
           />
@@ -338,6 +420,15 @@ export default function App() {
             score={sessionScore}
             bestStreak={sessionBestStreak}
             categoryId={sessionCategory}
+            sessionMode={sessionMode}
+            submittedToLeaderboard={sessionSubmittedToBoard}
+            currentUser={currentUser}
+            authBusy={authBusy}
+            onSignIn={handlePlayerSignIn}
+            onOpenLeaderboard={() => {
+              setActiveView('leaderboard');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onPlayAgain={() => {
               setActiveView('home');
               window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -362,6 +453,9 @@ export default function App() {
             rewards={siteSettings.rewards}
             entries={leaderboard}
             mastery={mastery}
+            currentUser={currentUser}
+            authBusy={authBusy}
+            onSignIn={handlePlayerSignIn}
             onClearLocalMastery={handleClearLocalMastery}
           />
         )}
@@ -369,7 +463,7 @@ export default function App() {
         {activeView === 'about' && (
           <AboutView
             language={language}
-            onStartQuiz={() => startQuizSession(config, !profile.name.trim())}
+            onStartQuiz={() => startQuizSession(config, false)}
           />
         )}
 
@@ -399,26 +493,18 @@ export default function App() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <p>
-              &copy; 2025–2026 {footerCopy}{' '}
-              <a
-                href={safeAttrUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-[#14533C] underline-offset-2 hover:underline dark:text-[#6EE7B7]"
+              &copy; ২০২৫–২০২৬ {footerCopy}{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView('admin');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="font-semibold text-[#14533C] underline-offset-2 hover:underline dark:text-[#6EE7B7] cursor-pointer"
               >
-                {siteSettings.footerAttributionName || '@RSTSBD'}
-              </a>
+                {footerAttrLabel}
+              </button>
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('admin');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="text-xs font-medium text-[#526059] underline-offset-2 hover:underline dark:text-[#8B9E95] cursor-pointer"
-            >
-              অ্যাডমিন
-            </button>
           </div>
         </div>
       </footer>

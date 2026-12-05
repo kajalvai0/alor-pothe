@@ -126,6 +126,7 @@ export interface AnsweredRecord {
 
 export interface LeaderboardEntry {
   id: string;
+  uid?: string;
   name: string;
   age: string;
   institution: string;

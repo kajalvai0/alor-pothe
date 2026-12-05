@@ -235,7 +235,7 @@ export async function downloadCertificatePng(params: CertificateDownloadParams):
 
   ctx.fillStyle = '#7A857F';
   ctx.font = '500 19px "Plus Jakarta Sans", "Hind Siliguri", sans-serif';
-  ctx.fillText('আলোর পথে সফর · সার্বজনীন উন্মুক্ত জ্ঞানচর্চা · @RSTSBD', width / 2, 1025);
+  ctx.fillText('আলোর পথে সফর · সার্বজনীন উন্মুক্ত জ্ঞানচর্চা · Rstsbd', width / 2, 1025);
 
   // Trigger download
   const dataUrl = canvas.toDataURL('image/png');

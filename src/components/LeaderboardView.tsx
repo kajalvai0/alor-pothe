@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Trash2, Trophy } from 'lucide-react';
+import { User } from 'firebase/auth';
+import { CheckCircle2, LogIn, Trash2, Trophy } from 'lucide-react';
 import { CategoryMeta, Language, LeaderboardEntry, MasteryMap, RewardTier } from '../types';
 import { UI_TEXT } from '../data/translations';
 import { RewardsPodium } from './RewardsPodium';
@@ -10,6 +11,9 @@ interface LeaderboardViewProps {
   rewards: [RewardTier, RewardTier, RewardTier];
   entries: LeaderboardEntry[];
   mastery: MasteryMap;
+  currentUser: User | null;
+  authBusy: boolean;
+  onSignIn: () => Promise<boolean>;
   onClearLocalMastery: () => void;
 }
 
@@ -19,6 +23,9 @@ export function LeaderboardView({
   rewards,
   entries,
   mastery,
+  currentUser,
+  authBusy,
+  onSignIn,
   onClearLocalMastery,
 }: LeaderboardViewProps) {
   const t = UI_TEXT[language];
@@ -71,6 +78,39 @@ export function LeaderboardView({
               </div>
             )}
           </div>
+        )}
+      </div>
+
+      {/* Gmail Verification Notice Banner */}
+      <div
+        className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-xs ${
+          currentUser?.emailVerified
+            ? 'border-[#059669]/30 bg-[#ECFDF5] text-[#065F46] dark:border-[#10B981]/30 dark:bg-[#0E2920] dark:text-[#A7F3D0]'
+            : 'border-[#B88933]/35 bg-[#FEFCE8] text-[#713F12] dark:border-[#B88933]/35 dark:bg-[#231D0F] dark:text-[#FDE68A]'
+        }`}
+      >
+        {currentUser?.emailVerified ? (
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#059669] dark:text-[#34D399]" aria-hidden="true" />
+            <span>
+              লগইনকৃত জিমেইল: <strong>{currentUser.email}</strong> — পেশাদার কুইজ খেললেই আপনার নাম ও স্কোর এখানে যুক্ত হবে।
+            </span>
+          </div>
+        ) : (
+          <>
+            <p className="font-medium">
+              লিডারবোর্ডে আপনার নাম উঠাতে চাইলে জিমেইল অ্যাকাউন্ট দিয়ে লগইন করে পেশাদার কুইজ খেলুন।
+            </p>
+            <button
+              type="button"
+              onClick={onSignIn}
+              disabled={authBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#14533C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F422F] dark:bg-[#10B981] dark:text-[#081C15] whitespace-nowrap cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>জিমেইল দিয়ে লগইন</span>
+            </button>
+          </>
         )}
       </div>
 

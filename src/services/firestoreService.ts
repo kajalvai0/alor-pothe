@@ -349,11 +349,16 @@ export async function deleteQuestionFromDb(questionId: string): Promise<void> {
 }
 
 export async function submitLeaderboardEntryToDb(
-  entry: Omit<LeaderboardEntry, 'id'>
+  entry: Omit<LeaderboardEntry, 'id' | 'uid'>
 ): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('লিডারবোর্ডে স্কোর সংরক্ষণের জন্য যাচাইকৃত জিমেইল লগইন আবশ্যক।');
+  }
   const id = `score-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `leaderboard/${id}`;
   const payload = {
+    uid: clampStr(user.uid, 128),
     name: clampStr(entry.name, 80) || 'জ্ঞান অন্বেষী',
     age: clampStr(entry.age, 32),
     institution: clampStr(entry.institution, 120),
@@ -361,7 +366,7 @@ export async function submitLeaderboardEntryToDb(
     maxScore: Math.max(0, Math.min(500, Math.round(entry.maxScore))),
     accuracy: Math.max(0, Math.min(100, Math.round(entry.accuracy))),
     categoryId: clampStr(entry.categoryId, 64) || 'all',
-    mode: entry.mode,
+    mode: 'timed' as const,
     difficulty: entry.difficulty,
     dateIso: clampStr(entry.dateIso, 40) || new Date().toISOString(),
     createdAt: serverTimestamp(),

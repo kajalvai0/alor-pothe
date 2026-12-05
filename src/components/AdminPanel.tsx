@@ -253,21 +253,25 @@ export function AdminPanel({
           )}
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {!user ? (
-              <button
-                type="button"
-                onClick={handleSignIn}
-                disabled={busy}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#14533C] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0F422F] dark:bg-[#10B981] dark:text-[#081C15] cursor-pointer"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                <span>গুগল দিয়ে অ্যাডমিন লগইন</span>
-              </button>
-            ) : (
+            <button
+              type="button"
+              onClick={handleSignIn}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#14533C] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0F422F] dark:bg-[#10B981] dark:text-[#081C15] cursor-pointer"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {user
+                  ? 'অ্যাডমিন জিমেইল দিয়ে লগইন করুন'
+                  : 'গুগল দিয়ে অ্যাডমিন লগইন'}
+              </span>
+            </button>
+
+            {user && (
               <button
                 type="button"
                 onClick={() => signOut(auth)}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#D8D4C8] px-4 py-2 text-sm font-medium text-[#37433E] hover:bg-[#F1EFE9] dark:border-[#2A3A33] dark:text-[#C5D1CC] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#D8D4C8] px-4 py-2.5 text-sm font-medium text-[#37433E] hover:bg-[#F1EFE9] dark:border-[#2A3A33] dark:text-[#C5D1CC] cursor-pointer"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span>সাইন আউট করুন</span>
@@ -491,11 +495,11 @@ export function AdminPanel({
               </div>
               <div>
                 <label className="block text-xs text-[#526059] dark:text-[#9CAEA6]">
-                  প্রস্তুতকারক / ক্রেডিট নাম
+                  প্রস্তুতকারক / ক্রেডিট নাম (ফুটারে ক্লিকেবল অ্যাডমিন লিংক)
                 </label>
                 <input
                   type="text"
-                  placeholder="যেমন: @RSTSBD"
+                  placeholder="যেমন: Rstsbd"
                   value={draftSettings.footerAttributionName}
                   onChange={(e) =>
                     setDraftSettings({ ...draftSettings, footerAttributionName: e.target.value })

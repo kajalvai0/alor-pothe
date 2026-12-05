@@ -58,9 +58,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     'কুরআন, সীরাহ, বিজ্ঞান ও স্বর্ণযুগ, বিশ্বসভ্যতা এবং সার্বজনীন মানবিক মূল্যবোধ নিয়ে সম্পূর্ণ বাংলায় কুইজ, ফ্ল্যাশকার্ড পাঠাগার এবং তাৎক্ষণিক ডাউনলোডযোগ্য সনদ।',
   heroSubtitleEn:
     'Explore Quranic guidance, Prophetic Seerah, the Islamic Golden Age of science, world civilization, and shared human ethics in both Bangla and English—complete with flashcards and downloadable certificates.',
-  footerCopyrightBn: 'সর্বস্বত্ব সংরক্ষিত। মূল প্রজেক্ট অনুপ্রেরণা:',
+  footerCopyrightBn: 'সর্বস্বত্ব সংরক্ষিত। সার্বিক তত্ত্বাবধানে:',
   footerCopyrightEn: 'All rights reserved. Original project by',
-  footerAttributionName: '@RSTSBD',
+  footerAttributionName: 'Rstsbd',
   footerAttributionUrl: 'https://x.com/RSTSBD',
   footerContactNoteBn: 'উন্মুক্ত ও সার্বজনীন জ্ঞানচর্চা পোর্টাল',
   footerContactNoteEn: 'Open & Universal Learning Portal',

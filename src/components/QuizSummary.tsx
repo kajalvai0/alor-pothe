@@ -1,13 +1,23 @@
 import { useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   Award,
   CheckCircle2,
   Download,
+  LogIn,
   Printer,
   RotateCcw,
+  Trophy,
   XCircle,
 } from 'lucide-react';
-import { AnsweredRecord, CategoryId, CategoryMeta, Language, LearnerProfile } from '../types';
+import {
+  AnsweredRecord,
+  CategoryId,
+  CategoryMeta,
+  Language,
+  LearnerProfile,
+  QuizMode,
+} from '../types';
 import { UI_TEXT } from '../data/translations';
 import { downloadCertificatePng, SEAL_IMAGE_PATH } from '../utils/certificate';
 
@@ -19,6 +29,12 @@ interface QuizSummaryProps {
   score: number;
   bestStreak: number;
   categoryId: CategoryId | 'all';
+  sessionMode: QuizMode;
+  submittedToLeaderboard: boolean;
+  currentUser: User | null;
+  authBusy: boolean;
+  onSignIn: () => Promise<boolean>;
+  onOpenLeaderboard: () => void;
   onPlayAgain: () => void;
 }
 
@@ -30,6 +46,12 @@ export function QuizSummary({
   score,
   bestStreak,
   categoryId,
+  sessionMode,
+  submittedToLeaderboard,
+  currentUser,
+  authBusy,
+  onSignIn,
+  onOpenLeaderboard,
   onPlayAgain,
 }: QuizSummaryProps) {
   const t = UI_TEXT[language];
@@ -137,6 +159,52 @@ export function QuizSummary({
               {rankTitle}
             </p>
           </div>
+        </div>
+
+        {/* Leaderboard Eligibility & Recording Status */}
+        <div
+          className={`mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+            submittedToLeaderboard
+              ? 'border-[#059669]/30 bg-[#ECFDF5] text-[#065F46] dark:border-[#10B981]/30 dark:bg-[#0E2920] dark:text-[#A7F3D0]'
+              : 'border-[#B88933]/35 bg-[#FEFCE8] text-[#713F12] dark:border-[#B88933]/35 dark:bg-[#231D0F] dark:text-[#FDE68A]'
+          }`}
+        >
+          {submittedToLeaderboard ? (
+            <>
+              <div className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 shrink-0 text-[#059669] dark:text-[#34D399]" aria-hidden="true" />
+                <span>
+                  আপনার পেশাদার কুইজের ফলাফল ({currentUser?.email}) লিডারবোর্ডে সফলভাবে যুক্ত হয়েছে।
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenLeaderboard}
+                className="font-semibold underline underline-offset-2 whitespace-nowrap cursor-pointer"
+              >
+                লিডারবোর্ড দেখুন →
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                {sessionMode === 'relaxed'
+                  ? 'স্বচ্ছন্দ অনুশীলন মোডের স্কোর লিডারবোর্ডে যুক্ত হয় না। লিডারবোর্ডে নাম উঠাতে জিমেইল দিয়ে লগইন করে পেশাদার কুইজ খেলুন।'
+                  : 'লিডারবোর্ডে নাম উঠাতে যাচাইকৃত জিমেইল অ্যাকাউন্ট দিয়ে লগইন করে পেশাদার কুইজ খেলুন।'}
+              </p>
+              {!currentUser?.emailVerified && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  disabled={authBusy}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#14533C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0F422F] dark:bg-[#10B981] dark:text-[#081C15] whitespace-nowrap cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>জিমেইল দিয়ে লগইন</span>
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
