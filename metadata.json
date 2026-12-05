@@ -1,0 +1,6 @@
+{
+  "name": "Alor Pothe Sofor — আলোর পথে সফর",
+  "description": "A universal, bilingual (Bangla & English) Islamic heritage, ethics, and classical scholarship quiz and study platform with downloadable certificates, study flashcards, and mastery tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

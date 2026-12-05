@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ========================
+    // Global Hardened Helpers
+    // ========================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'tayebkjl@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    // ========================
+    // Entity Validators
+    // ========================
+    function isValidNavMap(m) {
+      return m is map
+        && m.keys().hasAll(['home', 'study', 'leaderboard', 'about', 'startQuiz'])
+        && m.keys().hasOnly(['home', 'study', 'leaderboard', 'about', 'startQuiz'])
+        && m.home is string && m.home.size() >= 1 && m.home.size() <= 40
+        && m.study is string && m.study.size() >= 1 && m.study.size() <= 40
+        && m.leaderboard is string && m.leaderboard.size() >= 1 && m.leaderboard.size() <= 40
+        && m.about is string && m.about.size() >= 1 && m.about.size() <= 40
+        && m.startQuiz is string && m.startQuiz.size() >= 1 && m.startQuiz.size() <= 40;
+    }
+
+    function isValidRewardItem(item, expectedRank) {
+      return item is map
+        && item.keys().hasAll(['rank', 'titleBn', 'titleEn', 'prizeBn', 'prizeEn', 'descBn', 'descEn'])
+        && item.keys().hasOnly(['rank', 'titleBn', 'titleEn', 'prizeBn', 'prizeEn', 'descBn', 'descEn'])
+        && item.rank == expectedRank
+        && item.titleBn is string && item.titleBn.size() >= 1 && item.titleBn.size() <= 80
+        && item.titleEn is string && item.titleEn.size() >= 1 && item.titleEn.size() <= 80
+        && item.prizeBn is string && item.prizeBn.size() >= 1 && item.prizeBn.size() <= 120
+        && item.prizeEn is string && item.prizeEn.size() >= 1 && item.prizeEn.size() <= 120
+        && item.descBn is string && item.descBn.size() <= 240
+        && item.descEn is string && item.descEn.size() <= 240;
+    }
+
+    function isValidRewardList(rewards) {
+      return rewards is list
+        && rewards.size() == 3
+        && isValidRewardItem(rewards[0], 1)
+        && isValidRewardItem(rewards[1], 2)
+        && isValidRewardItem(rewards[2], 3);
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'brandBn', 'brandEn', 'navLabelsBn', 'navLabelsEn',
+          'heroKickerBn', 'heroKickerEn', 'heroTitleBn', 'heroTitleEn',
+          'heroSubtitleBn', 'heroSubtitleEn',
+          'footerCopyrightBn', 'footerCopyrightEn',
+          'footerAttributionName', 'footerAttributionUrl',
+          'footerContactNoteBn', 'footerContactNoteEn',
+          'rewards', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'brandBn', 'brandEn', 'navLabelsBn', 'navLabelsEn',
+          'heroKickerBn', 'heroKickerEn', 'heroTitleBn', 'heroTitleEn',
+          'heroSubtitleBn', 'heroSubtitleEn',
+          'footerCopyrightBn', 'footerCopyrightEn',
+          'footerAttributionName', 'footerAttributionUrl',
+          'footerContactNoteBn', 'footerContactNoteEn',
+          'rewards', 'updatedAt', 'updatedBy'
+        ])
+        && data.brandBn is string && data.brandBn.size() >= 1 && data.brandBn.size() <= 120
+        && data.brandEn is string && data.brandEn.size() >= 1 && data.brandEn.size() <= 120
+        && isValidNavMap(data.navLabelsBn)
+        && isValidNavMap(data.navLabelsEn)
+        && data.heroKickerBn is string && data.heroKickerBn.size() <= 160
+        && data.heroKickerEn is string && data.heroKickerEn.size() <= 160
+        && data.heroTitleBn is string && data.heroTitleBn.size() >= 1 && data.heroTitleBn.size() <= 240
+        && data.heroTitleEn is string && data.heroTitleEn.size() >= 1 && data.heroTitleEn.size() <= 240
+        && data.heroSubtitleBn is string && data.heroSubtitleBn.size() <= 600
+        && data.heroSubtitleEn is string && data.heroSubtitleEn.size() <= 600
+        && data.footerCopyrightBn is string && data.footerCopyrightBn.size() <= 240
+        && data.footerCopyrightEn is string && data.footerCopyrightEn.size() <= 240
+        && data.footerAttributionName is string && data.footerAttributionName.size() <= 80
+        && data.footerAttributionUrl is string && data.footerAttributionUrl.size() <= 240
+        && data.footerContactNoteBn is string && data.footerContactNoteBn.size() <= 240
+        && data.footerContactNoteEn is string && data.footerContactNoteEn.size() <= 240
+        && isValidRewardList(data.rewards)
+        && data.updatedAt == request.time
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    function isValidSlideLocale(m) {
+      return m is map
+        && m.keys().hasAll(['kicker', 'title', 'subtitle', 'ctaLabel'])
+        && m.keys().hasOnly(['kicker', 'title', 'subtitle', 'ctaLabel'])
+        && m.kicker is string && m.kicker.size() <= 120
+        && m.title is string && m.title.size() >= 1 && m.title.size() <= 180
+        && m.subtitle is string && m.subtitle.size() <= 400
+        && m.ctaLabel is string && m.ctaLabel.size() >= 1 && m.ctaLabel.size() <= 60;
+    }
+
+    function isValidSlide(data) {
+      return data.keys().hasAll(['order', 'active', 'imageUrl', 'bn', 'en', 'actionType', 'updatedAt'])
+        && data.keys().hasOnly(['order', 'active', 'imageUrl', 'bn', 'en', 'actionType', 'actionCategoryId', 'updatedAt'])
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.active is bool
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+        && isValidSlideLocale(data.bn)
+        && isValidSlideLocale(data.en)
+        && data.actionType in ['quiz', 'study', 'leaderboard']
+        && (!('actionCategoryId' in data) || (data.actionCategoryId is string && data.actionCategoryId.size() <= 64))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCategoryLocale(m) {
+      return m is map
+        && m.keys().hasAll(['name', 'subtitle', 'description'])
+        && m.keys().hasOnly(['name', 'subtitle', 'description'])
+        && m.name is string && m.name.size() >= 1 && m.name.size() <= 100
+        && m.subtitle is string && m.subtitle.size() <= 140
+        && m.description is string && m.description.size() <= 400;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['order', 'active', 'bn', 'en', 'updatedAt'])
+        && data.keys().hasOnly(['order', 'active', 'bn', 'en', 'updatedAt'])
+        && data.order is number && data.order >= 0 && data.order <= 200
+        && data.active is bool
+        && isValidCategoryLocale(data.bn)
+        && isValidCategoryLocale(data.en)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidQuestionLocale(m) {
+      return m is map
+        && m.keys().hasAll(['question', 'options', 'explanation', 'hint', 'reference'])
+        && m.keys().hasOnly(['question', 'options', 'explanation', 'hint', 'reference'])
+        && m.question is string && m.question.size() >= 3 && m.question.size() <= 500
+        && m.options is list && m.options.size() == 4
+        && m.options[0] is string && m.options[0].size() >= 1 && m.options[0].size() <= 220
+        && m.options[1] is string && m.options[1].size() >= 1 && m.options[1].size() <= 220
+        && m.options[2] is string && m.options[2].size() >= 1 && m.options[2].size() <= 220
+        && m.options[3] is string && m.options[3].size() >= 1 && m.options[3].size() <= 220
+        && m.explanation is string && m.explanation.size() <= 1000
+        && m.hint is string && m.hint.size() <= 400
+        && m.reference is string && m.reference.size() <= 240;
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['categoryId', 'difficulty', 'correctIndex', 'active', 'bn', 'en', 'updatedAt'])
+        && data.keys().hasOnly(['categoryId', 'difficulty', 'correctIndex', 'active', 'bn', 'en', 'updatedAt'])
+        && isValidId(data.categoryId)
+        && data.difficulty in ['beginner', 'intermediate', 'scholar']
+        && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
+        && data.active is bool
+        && isValidQuestionLocale(data.bn)
+        && isValidQuestionLocale(data.en)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['name', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
+        && data.keys().hasOnly(['name', 'age', 'institution', 'score', 'maxScore', 'accuracy', 'categoryId', 'mode', 'difficulty', 'dateIso', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('age' in data) || (data.age is string && data.age.size() <= 32))
+        && (!('institution' in data) || (data.institution is string && data.institution.size() <= 120))
+        && data.score is number && data.score >= 0 && data.score <= 500
+        && data.maxScore is number && data.maxScore >= 0 && data.maxScore <= 500
+        && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64
+        && data.mode in ['timed', 'relaxed']
+        && data.difficulty in ['all', 'beginner', 'intermediate', 'scholar']
+        && data.dateIso is string && data.dateIso.size() >= 4 && data.dateIso.size() <= 40
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'addedBy', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 128))
+        && data.createdAt == request.time;
+    }
+
+    // ========================
+    // Collection Match Rules
+    // ========================
+    match /site_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /slides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(slideId) && isValidSlide(incoming());
+      allow update: if isAdmin() && isValidId(slideId) && isValidSlide(incoming());
+      allow delete: if isAdmin() && isValidId(slideId);
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming());
+      allow update: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming());
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming());
+      allow update: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming());
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+      allow create: if isValidId(entryId) && isValidLeaderboardEntry(incoming());
+      allow update: if isAdmin() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming());
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

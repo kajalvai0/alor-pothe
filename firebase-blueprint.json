@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global customizable branding, menu navigation labels, footer information, and 1st/2nd/3rd place prizes.",
+      "type": "object",
+      "properties": {
+        "brandBn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "brandEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "navLabelsBn": { "type": "object" },
+        "navLabelsEn": { "type": "object" },
+        "heroKickerBn": { "type": "string", "maxLength": 160 },
+        "heroKickerEn": { "type": "string", "maxLength": 160 },
+        "heroTitleBn": { "type": "string", "maxLength": 240 },
+        "heroTitleEn": { "type": "string", "maxLength": 240 },
+        "heroSubtitleBn": { "type": "string", "maxLength": 600 },
+        "heroSubtitleEn": { "type": "string", "maxLength": 600 },
+        "footerCopyrightBn": { "type": "string", "maxLength": 240 },
+        "footerCopyrightEn": { "type": "string", "maxLength": 240 },
+        "footerAttributionName": { "type": "string", "maxLength": 80 },
+        "footerAttributionUrl": { "type": "string", "maxLength": 240 },
+        "footerContactNoteBn": { "type": "string", "maxLength": 240 },
+        "footerContactNoteEn": { "type": "string", "maxLength": 240 },
+        "rewards": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "brandBn",
+        "brandEn",
+        "navLabelsBn",
+        "navLabelsEn",
+        "footerCopyrightBn",
+        "footerCopyrightEn",
+        "rewards",
+        "updatedAt"
+      ]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Interactive home page slideshow slide managed by admins.",
+      "type": "object",
+      "properties": {
+        "order": { "type": "number" },
+        "active": { "type": "boolean" },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "bn": { "type": "object" },
+        "en": { "type": "object" },
+        "actionType": { "type": "string", "enum": ["quiz", "study", "leaderboard"] },
+        "actionCategoryId": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["order", "active", "imageUrl", "bn", "en", "actionType", "updatedAt"]
+    },
+    "QuizCategory": {
+      "title": "QuizCategory",
+      "description": "Customizable quiz sector or knowledge domain.",
+      "type": "object",
+      "properties": {
+        "order": { "type": "number" },
+        "active": { "type": "boolean" },
+        "bn": { "type": "object" },
+        "en": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["order", "active", "bn", "en", "updatedAt"]
+    },
+    "QuizQuestionDoc": {
+      "title": "QuizQuestionDoc",
+      "description": "Bilingual quiz question with options, explanation, hint, and source reference.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "difficulty": { "type": "string", "enum": ["beginner", "intermediate", "scholar"] },
+        "correctIndex": { "type": "number" },
+        "active": { "type": "boolean" },
+        "bn": { "type": "object" },
+        "en": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "difficulty", "correctIndex", "active", "bn", "en", "updatedAt"]
+    },
+    "LeaderboardScore": {
+      "title": "LeaderboardScore",
+      "description": "Publicly visible quiz score submission without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "age": { "type": "string", "maxLength": 32 },
+        "institution": { "type": "string", "maxLength": 120 },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["timed", "relaxed"] },
+        "difficulty": { "type": "string", "enum": ["all", "beginner", "intermediate", "scholar"] },
+        "dateIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "score", "maxScore", "accuracy", "categoryId", "mode", "difficulty", "dateIso", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified administrator allowlist record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global site branding, menu labels, footer info, and 1st/2nd/3rd prize tiers."
+    },
+    "/slides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Home page interactive slideshow slides."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/QuizCategory" },
+      "description": "Quiz sectors and knowledge domains."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestionDoc" },
+      "description": "Bilingual quiz question bank."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardScore" },
+      "description": "Public leaderboard entries for top-scorer rankings and prizes."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Additional administrator UIDs managed by the primary admin."
+    }
+  }
+}
