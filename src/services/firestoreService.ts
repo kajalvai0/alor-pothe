@@ -3,22 +3,27 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  BlogPost,
   CategoryMeta,
   HeroSlide,
   LeaderboardEntry,
+  LibraryBook,
   QuizQuestion,
   SiteSettings,
 } from '../types';
 import { DEFAULT_SITE_SETTINGS, DEFAULT_SLIDES } from '../data/defaults';
+import { DEFAULT_BLOGS, DEFAULT_BOOKS } from '../data/booksAndBlogs';
 import { CATEGORIES as DEFAULT_CATEGORIES } from '../data/translations';
 import { QUESTIONS as DEFAULT_QUESTIONS } from '../data/questions';
 
@@ -64,7 +69,7 @@ export function subscribeSiteSettings(
 }
 
 export function subscribeSlides(onData: (slides: HeroSlide[], existsInDb: boolean) => void): () => void {
-  const q = query(collection(db, 'slides'), orderBy('order', 'asc'));
+  const q = query(collection(db, 'slides'), orderBy('order', 'asc'), limit(50));
   return onSnapshot(
     q,
     (snap) => {
@@ -88,7 +93,7 @@ export function subscribeSlides(onData: (slides: HeroSlide[], existsInDb: boolea
 export function subscribeCategories(
   onData: (categories: CategoryMeta[], existsInDb: boolean) => void
 ): () => void {
-  const q = query(collection(db, 'categories'), orderBy('order', 'asc'));
+  const q = query(collection(db, 'categories'), orderBy('order', 'asc'), limit(100));
   return onSnapshot(
     q,
     (snap) => {
@@ -118,7 +123,7 @@ export function subscribeCategories(
 export function subscribeQuestions(
   onData: (questions: QuizQuestion[], existsInDb: boolean) => void
 ): () => void {
-  const colRef = collection(db, 'questions');
+  const colRef = query(collection(db, 'questions'), limit(300));
   return onSnapshot(
     colRef,
     (snap) => {
@@ -145,10 +150,74 @@ export function subscribeQuestions(
   );
 }
 
+export function subscribeBooks(
+  onData: (books: LibraryBook[], existsInDb: boolean) => void
+): () => void {
+  const q = query(collection(db, 'books'), orderBy('order', 'asc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (!snap.empty) {
+        const list: LibraryBook[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<LibraryBook, 'id'>),
+        }));
+        onData(list, true);
+      } else {
+        onData(DEFAULT_BOOKS, false);
+      }
+    },
+    (error) => {
+      console.warn('Books listener warning:', error);
+      onData(DEFAULT_BOOKS, false);
+    }
+  );
+}
+
+export function subscribeBlogs(
+  onData: (blogs: BlogPost[], existsInDb: boolean) => void
+): () => void {
+  const q = query(collection(db, 'blogs'), orderBy('createdAt', 'desc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (!snap.empty) {
+        const list: BlogPost[] = snap.docs.map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const createdTs = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : undefined;
+          return {
+            id: d.id,
+            title: String(data.title ?? ''),
+            categoryId: String(data.categoryId ?? 'general'),
+            excerpt: String(data.excerpt ?? ''),
+            content: String(data.content ?? ''),
+            reference: typeof data.reference === 'string' ? data.reference : undefined,
+            coverUrl: typeof data.coverUrl === 'string' ? data.coverUrl : undefined,
+            linkedQuestionIds: Array.isArray(data.linkedQuestionIds)
+              ? (data.linkedQuestionIds as string[])
+              : undefined,
+            authorUid: String(data.authorUid ?? ''),
+            authorName: String(data.authorName ?? 'জ্ঞান অন্বেষী'),
+            active: data.active !== false,
+            createdAtIso: createdTs,
+          };
+        });
+        onData(list, true);
+      } else {
+        onData(DEFAULT_BLOGS, false);
+      }
+    },
+    (error) => {
+      console.warn('Blogs listener warning:', error);
+      onData(DEFAULT_BLOGS, false);
+    }
+  );
+}
+
 export function subscribeLeaderboard(
   onData: (entries: LeaderboardEntry[]) => void
 ): () => void {
-  const colRef = collection(db, 'leaderboard');
+  const colRef = query(collection(db, 'leaderboard'), limit(150));
   return onSnapshot(
     colRef,
     (snap) => {
@@ -185,6 +254,7 @@ export async function saveSiteSettingsToDb(settings: SiteSettings): Promise<void
   const navBn = {
     home: clampStr(settings.navLabelsBn.home, 40) || 'হোম',
     study: clampStr(settings.navLabelsBn.study, 40) || 'পাঠাগার',
+    blog: clampStr(settings.navLabelsBn.blog, 40) || 'ব্লগ',
     leaderboard: clampStr(settings.navLabelsBn.leaderboard, 40) || 'লিডারবোর্ড',
     about: clampStr(settings.navLabelsBn.about, 40) || 'সম্পর্কে',
     startQuiz: clampStr(settings.navLabelsBn.startQuiz, 40) || 'কুইজ শুরু',
@@ -322,7 +392,7 @@ export async function saveQuestionToDb(q: QuizQuestion): Promise<void> {
     hint: clampStr(q.bn.hint, 400),
     reference: clampStr(q.bn.reference, 240),
   };
-  const payload = {
+  const payload: Record<string, unknown> = {
     categoryId: sanitizeId(q.categoryId),
     difficulty: q.difficulty,
     correctIndex: Math.max(0, Math.min(3, Math.floor(q.correctIndex))),
@@ -331,6 +401,8 @@ export async function saveQuestionToDb(q: QuizQuestion): Promise<void> {
     en: bnQuestion,
     updatedAt: serverTimestamp(),
   };
+  if (q.blogId) payload.blogId = sanitizeId(q.blogId);
+  if (q.authorUid) payload.authorUid = clampStr(q.authorUid, 128);
 
   try {
     await setDoc(doc(db, 'questions', id), payload);
@@ -345,6 +417,182 @@ export async function deleteQuestionFromDb(questionId: string): Promise<void> {
     await deleteDoc(doc(db, 'questions', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `questions/${id}`);
+  }
+}
+
+export async function saveBookToDb(book: LibraryBook): Promise<void> {
+  const id = sanitizeId(book.id);
+  const path = `books/${id}`;
+  const content = clampStr(book.content, 20000) || clampStr(book.summary, 600) || book.title;
+  const payload: Record<string, unknown> = {
+    title: clampStr(book.title, 160) || 'নতুন বই',
+    author: clampStr(book.author, 120) || 'সংকলন বিভাগ',
+    categoryId: sanitizeId(book.categoryId),
+    coverUrl: clampStr(book.coverUrl, 500) || DEFAULT_BOOKS[0].coverUrl,
+    summary: clampStr(book.summary, 600),
+    content,
+    pagesEstimate: Math.max(1, Math.min(2000, Math.round(Number(book.pagesEstimate) || 4))),
+    active: book.active !== false,
+    order: Math.max(0, Math.min(500, Math.round(Number(book.order) || 1))),
+    updatedAt: serverTimestamp(),
+  };
+  if (book.pdfUrl?.trim()) {
+    payload.pdfUrl = clampStr(book.pdfUrl, 500);
+  }
+
+  try {
+    await setDoc(doc(db, 'books', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteBookFromDb(bookId: string): Promise<void> {
+  const id = sanitizeId(bookId);
+  try {
+    await deleteDoc(doc(db, 'books', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `books/${id}`);
+  }
+}
+
+export async function publishBlogWithAutoQuizToDb(params: {
+  blog: Omit<
+    BlogPost,
+    'id' | 'authorUid' | 'authorName' | 'linkedQuestionIds' | 'createdAtIso'
+  > & {
+    id?: string;
+    authorUid?: string;
+    authorName?: string;
+  };
+  quizDraft: {
+    difficulty: QuizQuestion['difficulty'];
+    correctIndex: number;
+    bn: QuizQuestion['bn'];
+  };
+  isEdit?: boolean;
+}): Promise<{ blogId: string; questionId: string }> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('ব্লগ প্রকাশ করতে যাচাইকৃত জিমেইল অ্যাকাউন্ট দিয়ে লগইন আবশ্যক।');
+  }
+
+  const blogId = sanitizeId(params.blog.id || `blog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const questionId = sanitizeId(`bq-${blogId}`);
+  const categoryId = sanitizeId(params.blog.categoryId || 'general');
+  const title = clampStr(params.blog.title, 200);
+  const content = clampStr(params.blog.content, 25000);
+  const excerpt =
+    clampStr(params.blog.excerpt, 400) ||
+    clampStr(content.replace(/\s+/g, ' '), 240);
+
+  if (title.length < 3) {
+    throw new Error('ব্লগের শিরোনাম কমপক্ষে ৩ অক্ষরের হতে হবে।');
+  }
+  if (content.length < 10) {
+    throw new Error('ব্লগের মূল বিষয়বস্তু কমপক্ষে ১০ অক্ষরের হতে হবে।');
+  }
+
+  const rawQText = clampStr(params.quizDraft.bn.question, 500);
+  const bnQuiz = {
+    question: rawQText.length >= 3 ? rawQText : `"${title}" থেকে নির্মিত কুইজ প্রশ্ন`,
+    options: [
+      clampStr(params.quizDraft.bn.options[0], 220) || 'বিকল্প ক',
+      clampStr(params.quizDraft.bn.options[1], 220) || 'বিকল্প খ',
+      clampStr(params.quizDraft.bn.options[2], 220) || 'বিকল্প গ',
+      clampStr(params.quizDraft.bn.options[3], 220) || 'বিকল্প ঘ',
+    ],
+    explanation: clampStr(params.quizDraft.bn.explanation, 1000) || excerpt,
+    hint: clampStr(params.quizDraft.bn.hint, 400) || title,
+    reference:
+      clampStr(params.quizDraft.bn.reference, 240) ||
+      clampStr(params.blog.reference, 240) ||
+      `ব্লগ: ${title}`,
+  };
+
+  const batch = writeBatch(db);
+  const blogRef = doc(db, 'blogs', blogId);
+  const questionRef = doc(db, 'questions', questionId);
+
+  const authorUid = params.isEdit && params.blog.authorUid ? params.blog.authorUid : user.uid;
+  const authorName =
+    clampStr(params.blog.authorName || user.displayName, 80) || 'জ্ঞান অন্বেষী';
+
+  if (params.isEdit) {
+    const updatePayload: Record<string, unknown> = {
+      title,
+      categoryId,
+      excerpt,
+      content,
+      linkedQuestionIds: [questionId],
+      active: params.blog.active !== false,
+      updatedAt: serverTimestamp(),
+    };
+    if (params.blog.reference?.trim()) {
+      updatePayload.reference = clampStr(params.blog.reference, 240);
+    }
+    if (params.blog.coverUrl?.trim()) {
+      updatePayload.coverUrl = clampStr(params.blog.coverUrl, 500);
+    }
+    batch.update(blogRef, updatePayload);
+  } else {
+    const createPayload: Record<string, unknown> = {
+      title,
+      categoryId,
+      excerpt,
+      content,
+      linkedQuestionIds: [questionId],
+      authorUid: clampStr(authorUid, 128),
+      authorName,
+      active: params.blog.active !== false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (params.blog.reference?.trim()) {
+      createPayload.reference = clampStr(params.blog.reference, 240);
+    }
+    if (params.blog.coverUrl?.trim()) {
+      createPayload.coverUrl = clampStr(params.blog.coverUrl, 500);
+    }
+    batch.set(blogRef, createPayload);
+  }
+
+  batch.set(questionRef, {
+    categoryId,
+    difficulty: params.quizDraft.difficulty,
+    correctIndex: Math.max(0, Math.min(3, Math.floor(params.quizDraft.correctIndex))),
+    active: params.blog.active !== false,
+    bn: bnQuiz,
+    en: bnQuiz,
+    blogId,
+    authorUid: clampStr(authorUid, 128),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return { blogId, questionId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `blogs/${blogId}`);
+    return { blogId, questionId };
+  }
+}
+
+export async function deleteBlogFromDb(blog: BlogPost): Promise<void> {
+  const blogId = sanitizeId(blog.id);
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'blogs', blogId));
+    if (Array.isArray(blog.linkedQuestionIds)) {
+      blog.linkedQuestionIds.forEach((qid) => {
+        if (qid && qid.startsWith('bq-')) {
+          batch.delete(doc(db, 'questions', sanitizeId(qid)));
+        }
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `blogs/${blogId}`);
   }
 }
 
@@ -438,6 +686,39 @@ export async function seedDefaultsToFirestore(): Promise<void> {
         active: true,
         bn: q.bn,
         en: q.en,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    DEFAULT_BOOKS.forEach((b, idx) => {
+      batch.set(doc(db, 'books', sanitizeId(b.id)), {
+        title: clampStr(b.title, 160),
+        author: clampStr(b.author, 120),
+        categoryId: sanitizeId(b.categoryId),
+        coverUrl: clampStr(b.coverUrl, 500),
+        summary: clampStr(b.summary, 600),
+        content: clampStr(b.content, 20000),
+        pagesEstimate: b.pagesEstimate ?? 4,
+        active: true,
+        order: b.order ?? idx + 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    const ownerUid = clampStr(auth.currentUser?.uid, 128) || 'system-editorial';
+    DEFAULT_BLOGS.forEach((blog) => {
+      batch.set(doc(db, 'blogs', sanitizeId(blog.id)), {
+        title: clampStr(blog.title, 200),
+        categoryId: sanitizeId(blog.categoryId),
+        excerpt: clampStr(blog.excerpt, 400),
+        content: clampStr(blog.content, 25000),
+        reference: clampStr(blog.reference, 240),
+        coverUrl: clampStr(blog.coverUrl, 500),
+        linkedQuestionIds: blog.linkedQuestionIds ?? [],
+        authorUid: ownerUid,
+        authorName: clampStr(blog.authorName, 80),
+        active: true,
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     });

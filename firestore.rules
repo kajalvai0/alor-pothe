@@ -53,9 +53,10 @@ service cloud.firestore {
     function isValidNavMap(m) {
       return m is map
         && m.keys().hasAll(['home', 'study', 'leaderboard', 'about', 'startQuiz'])
-        && m.keys().hasOnly(['home', 'study', 'leaderboard', 'about', 'startQuiz'])
+        && m.keys().hasOnly(['home', 'study', 'leaderboard', 'about', 'startQuiz', 'blog'])
         && m.home is string && m.home.size() >= 1 && m.home.size() <= 40
         && m.study is string && m.study.size() >= 1 && m.study.size() <= 40
+        && (!('blog' in m) || (m.blog is string && m.blog.size() >= 1 && m.blog.size() <= 40))
         && m.leaderboard is string && m.leaderboard.size() >= 1 && m.leaderboard.size() <= 40
         && m.about is string && m.about.size() >= 1 && m.about.size() <= 40
         && m.startQuiz is string && m.startQuiz.size() >= 1 && m.startQuiz.size() <= 40;
@@ -181,13 +182,48 @@ service cloud.firestore {
 
     function isValidQuestion(data) {
       return data.keys().hasAll(['categoryId', 'difficulty', 'correctIndex', 'active', 'bn', 'en', 'updatedAt'])
-        && data.keys().hasOnly(['categoryId', 'difficulty', 'correctIndex', 'active', 'bn', 'en', 'updatedAt'])
+        && data.keys().hasOnly(['categoryId', 'difficulty', 'correctIndex', 'active', 'bn', 'en', 'blogId', 'authorUid', 'updatedAt'])
         && isValidId(data.categoryId)
         && data.difficulty in ['beginner', 'intermediate', 'scholar']
         && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
         && data.active is bool
         && isValidQuestionLocale(data.bn)
         && isValidQuestionLocale(data.en)
+        && (!('blogId' in data) || isValidId(data.blogId))
+        && (!('authorUid' in data) || (data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll(['title', 'author', 'categoryId', 'coverUrl', 'summary', 'content', 'active', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'author', 'categoryId', 'coverUrl', 'pdfUrl', 'summary', 'content', 'pagesEstimate', 'active', 'order', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 120
+        && isValidId(data.categoryId)
+        && data.coverUrl is string && data.coverUrl.size() >= 1 && data.coverUrl.size() <= 500
+        && (!('pdfUrl' in data) || (data.pdfUrl is string && data.pdfUrl.size() <= 500))
+        && data.summary is string && data.summary.size() <= 600
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 20000
+        && (!('pagesEstimate' in data) || (data.pagesEstimate is number && data.pagesEstimate >= 1 && data.pagesEstimate <= 2000))
+        && data.active is bool
+        && data.order is number && data.order >= 0 && data.order <= 500
+        && data.updatedAt == request.time;
+    }
+
+    function isValidBlog(data) {
+      return data.keys().hasAll(['title', 'categoryId', 'excerpt', 'content', 'authorUid', 'authorName', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'categoryId', 'excerpt', 'content', 'reference', 'coverUrl', 'linkedQuestionIds', 'authorUid', 'authorName', 'active', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && isValidId(data.categoryId)
+        && data.excerpt is string && data.excerpt.size() <= 400
+        && data.content is string && data.content.size() >= 10 && data.content.size() <= 25000
+        && (!('reference' in data) || (data.reference is string && data.reference.size() <= 240))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500))
+        && (!('linkedQuestionIds' in data) || (data.linkedQuestionIds is list && data.linkedQuestionIds.size() <= 10))
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.active is bool
+        && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
 
@@ -246,9 +282,87 @@ service cloud.firestore {
     match /questions/{questionId} {
       allow get: if isValidId(questionId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming());
-      allow update: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming());
-      allow delete: if isAdmin() && isValidId(questionId);
+      allow create: if isValidId(questionId)
+        && isValidQuestion(incoming())
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && 'blogId' in incoming()
+            && 'authorUid' in incoming()
+            && incoming().authorUid == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/blogs/$(incoming().blogId))
+            && getAfter(/databases/$(database)/documents/blogs/$(incoming().blogId)).data.authorUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(questionId)
+        && isValidQuestion(incoming())
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && 'authorUid' in existing()
+            && existing().authorUid == request.auth.uid
+            && incoming().authorUid == existing().authorUid
+          )
+        );
+      allow delete: if isValidId(questionId)
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && 'authorUid' in existing()
+            && existing().authorUid == request.auth.uid
+          )
+        );
+    }
+
+    match /books/{bookId} {
+      allow get: if isValidId(bookId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(bookId) && isValidBook(incoming());
+      allow update: if isAdmin() && isValidId(bookId) && isValidBook(incoming());
+      allow delete: if isAdmin() && isValidId(bookId);
+    }
+
+    match /blogs/{blogId} {
+      allow get: if isValidId(blogId);
+      allow list: if true;
+      allow create: if isValidId(blogId)
+        && isValidBlog(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && incoming().authorUid == request.auth.uid
+          )
+        );
+      allow update: if isValidId(blogId)
+        && isValidBlog(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().authorUid == existing().authorUid
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && existing().authorUid == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(blogId)
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.token.email_verified == true
+            && existing().authorUid == request.auth.uid
+          )
+        );
     }
 
     match /leaderboard/{entryId} {

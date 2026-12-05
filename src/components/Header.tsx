@@ -21,6 +21,7 @@ export function Header({
   const navItems: { id: AppView; label: string }[] = [
     { id: 'home', label: navLabels.home },
     { id: 'study', label: navLabels.study },
+    { id: 'blog', label: navLabels.blog || 'ব্লগ' },
     { id: 'leaderboard', label: navLabels.leaderboard },
     { id: 'about', label: navLabels.about },
   ];

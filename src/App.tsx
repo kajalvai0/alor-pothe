@@ -3,12 +3,14 @@ import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/aut
 import {
   AnsweredRecord,
   AppView,
+  BlogPost,
   CategoryId,
   CategoryMeta,
   HeroSlide,
   Language,
   LeaderboardEntry,
   LearnerProfile,
+  LibraryBook,
   MasteryMap,
   QuizConfig,
   QuizMode,
@@ -20,6 +22,7 @@ import { auth, googleProvider } from './firebase';
 import { QUESTIONS as DEFAULT_QUESTIONS } from './data/questions';
 import { CATEGORIES as DEFAULT_CATEGORIES, UI_TEXT } from './data/translations';
 import { DEFAULT_SITE_SETTINGS, DEFAULT_SLIDES } from './data/defaults';
+import { DEFAULT_BLOGS, DEFAULT_BOOKS } from './data/booksAndBlogs';
 import {
   clearMasteryStorage,
   loadLeaderboard,
@@ -35,6 +38,8 @@ import {
 } from './utils/storage';
 import {
   submitLeaderboardEntryToDb,
+  subscribeBlogs,
+  subscribeBooks,
   subscribeCategories,
   subscribeLeaderboard,
   subscribeQuestions,
@@ -48,6 +53,7 @@ import { HomeSetup } from './components/HomeSetup';
 import { QuizStage } from './components/QuizStage';
 import { QuizSummary } from './components/QuizSummary';
 import { StudyLibrary } from './components/StudyLibrary';
+import { BlogView } from './components/BlogView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { AboutView } from './components/AboutView';
 import { AdminPanel } from './components/AdminPanel';
@@ -83,6 +89,8 @@ export default function App() {
   const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
     DEFAULT_QUESTIONS.map((q) => ({ ...q, active: true }))
   );
+  const [books, setBooks] = useState<LibraryBook[]>(DEFAULT_BOOKS);
+  const [blogs, setBlogs] = useState<BlogPost[]>(DEFAULT_BLOGS);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadLeaderboard());
 
   const [activeView, setActiveView] = useState<AppView>('home');
@@ -138,6 +146,12 @@ export default function App() {
     const unsubQuestions = subscribeQuestions((data) => {
       setQuestions(data);
     });
+    const unsubBooks = subscribeBooks((data) => {
+      setBooks(data);
+    });
+    const unsubBlogs = subscribeBlogs((data) => {
+      setBlogs(data);
+    });
     const unsubBoard = subscribeLeaderboard((data) => {
       if (data.length > 0) {
         setLeaderboard(data);
@@ -149,6 +163,8 @@ export default function App() {
       unsubSlides();
       unsubCats();
       unsubQuestions();
+      unsubBooks();
+      unsubBlogs();
       unsubBoard();
     };
   }, []);
@@ -442,7 +458,26 @@ export default function App() {
             language={language}
             categories={categories}
             questions={questions}
+            books={books}
             initialCategory={studyInitialCat}
+          />
+        )}
+
+        {activeView === 'blog' && (
+          <BlogView
+            categories={categories}
+            blogs={blogs}
+            questions={questions}
+            currentUser={currentUser}
+            authBusy={authBusy}
+            onSignIn={handlePlayerSignIn}
+            onPlayBlogCategory={(catId) => {
+              const mode: QuizMode = currentUser?.emailVerified ? 'timed' : 'relaxed';
+              startQuizSession(
+                { ...config, categoryId: catId, mode },
+                mode === 'relaxed'
+              );
+            }}
           />
         )}
 
@@ -474,6 +509,8 @@ export default function App() {
             slides={slides}
             categories={categories}
             questions={questions}
+            books={books}
+            blogs={blogs}
             leaderboard={leaderboard}
             hasDbSettings={hasDbSettings}
           />

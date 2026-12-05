@@ -8,7 +8,7 @@ export type Difficulty = 'beginner' | 'intermediate' | 'scholar';
 
 export type QuizMode = 'timed' | 'relaxed';
 
-export type AppView = 'home' | 'quiz' | 'summary' | 'study' | 'leaderboard' | 'about' | 'admin';
+export type AppView = 'home' | 'quiz' | 'summary' | 'study' | 'blog' | 'leaderboard' | 'about' | 'admin';
 
 export interface LocalizedQuestionContent {
   question: string;
@@ -24,6 +24,8 @@ export interface QuizQuestion {
   difficulty: Difficulty;
   correctIndex: number;
   active?: boolean;
+  blogId?: string;
+  authorUid?: string;
   bn: LocalizedQuestionContent;
   en: LocalizedQuestionContent;
 }
@@ -47,9 +49,39 @@ export interface CategoryMeta {
 export interface NavLabels {
   home: string;
   study: string;
+  blog?: string;
   leaderboard: string;
   about: string;
   startQuiz: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  title: string;
+  author: string;
+  categoryId: CategoryId;
+  coverUrl: string;
+  pdfUrl?: string;
+  summary: string;
+  content: string;
+  pagesEstimate?: number;
+  active?: boolean;
+  order?: number;
+}
+
+export interface BlogPost {
+  id: string;
+  title: string;
+  categoryId: CategoryId;
+  excerpt: string;
+  content: string;
+  reference?: string;
+  coverUrl?: string;
+  linkedQuestionIds?: string[];
+  authorUid: string;
+  authorName: string;
+  active?: boolean;
+  createdAtIso?: string;
 }
 
 export interface RewardTier {

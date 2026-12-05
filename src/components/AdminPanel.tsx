@@ -19,11 +19,15 @@ import {
 import {
   addAdminUidToDb,
   checkIsUserAdmin,
+  deleteBlogFromDb,
+  deleteBookFromDb,
   deleteCategoryFromDb,
   deleteLeaderboardEntryFromDb,
   deleteQuestionFromDb,
   deleteSlideFromDb,
+  publishBlogWithAutoQuizToDb,
   sanitizeId,
+  saveBookToDb,
   saveCategoryToDb,
   saveQuestionToDb,
   saveSiteSettingsToDb,
@@ -31,15 +35,20 @@ import {
   seedDefaultsToFirestore,
 } from '../services/firestoreService';
 import {
+  BlogPost,
   CategoryMeta,
   Difficulty,
   HeroSlide,
   Language,
   LeaderboardEntry,
+  LibraryBook,
   QuizQuestion,
   SiteSettings,
 } from '../types';
 import { AVAILABLE_MEDIA_ASSETS } from '../data/defaults';
+import { BOOK_COVER_PRESETS } from '../data/booksAndBlogs';
+import { generateQuizFromBlog, GeneratedQuizDraft } from '../utils/autoQuiz';
+import { downloadBookAsPdf } from '../utils/pdfBook';
 
 interface AdminPanelProps {
   language: Language;
@@ -47,15 +56,18 @@ interface AdminPanelProps {
   slides: HeroSlide[];
   categories: CategoryMeta[];
   questions: QuizQuestion[];
+  books: LibraryBook[];
+  blogs: BlogPost[];
   leaderboard: LeaderboardEntry[];
   hasDbSettings: boolean;
 }
 
-type AdminTab = 'menu' | 'slides' | 'categories' | 'questions' | 'rewards';
+type AdminTab = 'menu' | 'slides' | 'categories' | 'questions' | 'books' | 'blogs' | 'rewards';
 
-const NAV_FIELD_LABELS: Record<keyof SiteSettings['navLabelsBn'], string> = {
+const NAV_FIELD_LABELS: Record<'home' | 'study' | 'blog' | 'leaderboard' | 'about' | 'startQuiz', string> = {
   home: 'হোম',
   study: 'পাঠাগার',
+  blog: 'ব্লগ',
   leaderboard: 'লিডারবোর্ড',
   about: 'সম্পর্কে',
   startQuiz: 'কুইজ শুরু বাটন',
@@ -79,6 +91,8 @@ export function AdminPanel({
   slides,
   categories,
   questions,
+  books,
+  blogs,
   leaderboard,
   hasDbSettings,
 }: AdminPanelProps) {
@@ -94,6 +108,10 @@ export function AdminPanel({
   const [editingSlide, setEditingSlide] = useState<HeroSlide | null>(null);
   const [editingCategory, setEditingCategory] = useState<CategoryMeta | null>(null);
   const [editingQuestion, setEditingQuestion] = useState<QuizQuestion | null>(null);
+  const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
+  const [editingBlog, setEditingBlog] = useState<BlogPost | null>(null);
+  const [editingBlogIsEdit, setEditingBlogIsEdit] = useState(false);
+  const [blogQuizDraft, setBlogQuizDraft] = useState<GeneratedQuizDraft | null>(null);
   const [questionSearch, setQuestionSearch] = useState('');
   const [questionCatFilter, setQuestionCatFilter] = useState<string>('all');
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -217,6 +235,59 @@ export function AdminPanel({
     }
   };
 
+  const handleSaveBook = async () => {
+    if (!editingBook) return;
+    setBusy(true);
+    try {
+      await saveBookToDb(editingBook);
+      setEditingBook(null);
+      flashStatus('ok', 'বই ও প্রচ্ছদ সফলভাবে ফায়ারবেসে সংরক্ষিত হয়েছে!');
+    } catch (err) {
+      flashStatus('err', err instanceof Error ? err.message : 'বই সংরক্ষণ ব্যর্থ হয়েছে');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveBlogWithAutoQuiz = async () => {
+    if (!editingBlog) return;
+    setBusy(true);
+    try {
+      const catName =
+        categories.find((c) => c.id === editingBlog.categoryId)?.bn.name ?? editingBlog.categoryId;
+      const quizToSave =
+        blogQuizDraft ??
+        generateQuizFromBlog({
+          title: editingBlog.title,
+          categoryId: editingBlog.categoryId,
+          categoryName: catName,
+          content: editingBlog.content,
+          reference: editingBlog.reference,
+          difficulty: 'intermediate',
+        });
+
+      await publishBlogWithAutoQuizToDb({
+        blog: editingBlog,
+        quizDraft: {
+          difficulty: quizToSave.difficulty,
+          correctIndex: quizToSave.correctIndex,
+          bn: quizToSave.bn,
+        },
+        isEdit: editingBlogIsEdit,
+      });
+      setEditingBlog(null);
+      setBlogQuizDraft(null);
+      flashStatus(
+        'ok',
+        'ব্লগ প্রকাশিত হয়েছে এবং এর তদানুযায়ী কুইজ প্রশ্ন স্বয়ংক্রিয়ভাবে কুইজ ভান্ডারে যুক্ত হয়েছে!'
+      );
+    } catch (err) {
+      flashStatus('err', err instanceof Error ? err.message : 'ব্লগ প্রকাশ ব্যর্থ হয়েছে');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const filteredQuestions = useMemo(() => {
     const qLower = questionSearch.trim().toLowerCase();
     return questions.filter((q) => {
@@ -288,6 +359,8 @@ export function AdminPanel({
     { id: 'slides', label: 'স্লাইডশো' },
     { id: 'categories', label: 'বিষয় / সেক্টর' },
     { id: 'questions', label: 'কুইজ প্রশ্ন' },
+    { id: 'books', label: 'বই ও পিডিএফ' },
+    { id: 'blogs', label: 'ব্লগ ও অটো-কুইজ' },
     { id: 'rewards', label: 'পুরস্কার (১ম-৩য়) ও লিডারবোর্ড' },
   ];
 
@@ -385,8 +458,8 @@ export function AdminPanel({
             <h2 className="text-sm font-semibold text-[#17201C] dark:text-[#EDF2EF]">
               টপ মেনু নেভিগেশন লেবেলসমূহ
             </h2>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-              {(['home', 'study', 'leaderboard', 'about', 'startQuiz'] as const).map((key) => (
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {(['home', 'study', 'blog', 'leaderboard', 'about', 'startQuiz'] as const).map((key) => (
                 <div key={key} className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#526059] dark:text-[#9CAEA6]">
                     {NAV_FIELD_LABELS[key]}
@@ -394,7 +467,7 @@ export function AdminPanel({
                   <input
                     type="text"
                     placeholder={NAV_FIELD_LABELS[key]}
-                    value={draftSettings.navLabelsBn[key]}
+                    value={draftSettings.navLabelsBn[key] ?? NAV_FIELD_LABELS[key]}
                     onChange={(e) =>
                       setDraftSettings({
                         ...draftSettings,
@@ -1185,6 +1258,475 @@ export function AdminPanel({
                       onClick={() => deleteQuestionFromDb(q.id)}
                       className="rounded-md border border-[#DC2626]/30 px-2.5 py-1.5 text-xs text-[#DC2626] cursor-pointer"
                       aria-label="প্রশ্ন মুছুন"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4B: BOOKS & DOWNLOADABLE PDF LIBRARY */}
+      {activeTab === 'books' && (
+        <div className="mt-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#17201C] dark:text-[#EDF2EF]">
+                পাঠাগারের বই, প্রচ্ছদ ও পিডিএফ ব্যবস্থাপনা
+              </h2>
+              <p className="text-xs text-[#526059] dark:text-[#9CAEA6]">
+                এখানে যুক্ত করা প্রতিটি বই পাঠাগারে প্রচ্ছদসহ প্রদর্শিত হবে এবং প্রচ্ছদে ক্লিক করলে স্বয়ংক্রিয়ভাবে PDF ডাউনলোড হবে।
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingBook({
+                  id: `book-${Date.now()}`,
+                  order: books.length + 1,
+                  active: true,
+                  categoryId: categories[0]?.id || 'quran',
+                  title: '',
+                  author: '',
+                  coverUrl: BOOK_COVER_PRESETS[0].url,
+                  pdfUrl: '',
+                  summary: '',
+                  content: '',
+                  pagesEstimate: 4,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#14533C] px-4 py-2 text-xs font-semibold text-white dark:bg-[#10B981] dark:text-[#081C15] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>নতুন বই যুক্ত করুন</span>
+            </button>
+          </div>
+
+          {editingBook && (
+            <div className="rounded-xl border border-[#14533C]/40 bg-white p-5 dark:border-[#10B981]/40 dark:bg-[#131C19]">
+              <h3 className="text-sm font-semibold text-[#17201C] dark:text-[#EDF2EF]">
+                বই ও প্রচ্ছদ তথ্য
+              </h3>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs text-[#526059]">বইয়ের নাম *</label>
+                  <input
+                    type="text"
+                    placeholder="বইয়ের শিরোনাম"
+                    value={editingBook.title}
+                    onChange={(e) => setEditingBook({ ...editingBook, title: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#526059]">লেখক / সংকলন *</label>
+                  <input
+                    type="text"
+                    placeholder="লেখকের নাম"
+                    value={editingBook.author}
+                    onChange={(e) => setEditingBook({ ...editingBook, author: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#526059]">বিষয় / ক্যাটাগরি</label>
+                  <select
+                    value={editingBook.categoryId}
+                    onChange={(e) =>
+                      setEditingBook({ ...editingBook, categoryId: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.bn.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <label className="block text-xs text-[#526059]">
+                  বইয়ের প্রচ্ছদ নির্বাচন করুন অথবা ছবির লিংক দিন *
+                </label>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {BOOK_COVER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setEditingBook({ ...editingBook, coverUrl: preset.url })}
+                      className={`rounded-md border px-2.5 py-1 text-xs cursor-pointer ${
+                        editingBook.coverUrl === preset.url
+                          ? 'border-[#14533C] bg-[#ECFDF5] text-[#14533C] dark:border-[#10B981] dark:bg-[#0E2920] dark:text-[#6EE7B7]'
+                          : 'border-[#D8D4C8] dark:border-[#2A3A33]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    placeholder="প্রচ্ছদ ছবির URL"
+                    value={editingBook.coverUrl}
+                    onChange={(e) => setEditingBook({ ...editingBook, coverUrl: e.target.value })}
+                    className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  />
+                  <input
+                    type="text"
+                    placeholder="সরাসরি PDF URL (ঐচ্ছিক — না দিলে বিষয়বস্তু থেকে অটো-PDF তৈরি হবে)"
+                    value={editingBook.pdfUrl ?? ''}
+                    onChange={(e) => setEditingBook({ ...editingBook, pdfUrl: e.target.value })}
+                    className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-2.5">
+                <input
+                  type="text"
+                  placeholder="বইয়ের সংক্ষিপ্ত পরিচিতি (সারসংক্ষেপ)"
+                  value={editingBook.summary}
+                  onChange={(e) => setEditingBook({ ...editingBook, summary: e.target.value })}
+                  className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                />
+                <textarea
+                  rows={5}
+                  placeholder="বইয়ের মূল পাঠ্যবস্তু (প্রচ্ছদে ক্লিক করলে এই লেখাগুলোসহ বাংলা PDF তৈরি হয়ে ডাউনলোড হবে)"
+                  value={editingBook.content}
+                  onChange={(e) => setEditingBook({ ...editingBook, content: e.target.value })}
+                  className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-4">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editingBook.active !== false}
+                      onChange={(e) =>
+                        setEditingBook({ ...editingBook, active: e.target.checked })
+                      }
+                    />
+                    <span>পাঠাগারে প্রদর্শিত হবে</span>
+                  </label>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span>ক্রম:</span>
+                    <input
+                      type="number"
+                      value={editingBook.order ?? 1}
+                      onChange={(e) =>
+                        setEditingBook({ ...editingBook, order: Number(e.target.value) })
+                      }
+                      className="w-16 rounded border border-[#D8D4C8] bg-[#FAF9F6] px-2 py-1 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingBook(null)}
+                    className="rounded-lg border border-[#D8D4C8] px-4 py-2 text-xs cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveBook}
+                    disabled={busy}
+                    className="rounded-lg bg-[#14533C] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    বই সেভ করুন
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {books.map((book) => {
+              const catName =
+                categories.find((c) => c.id === book.categoryId)?.bn.name ?? book.categoryId;
+              return (
+                <div
+                  key={book.id}
+                  className="flex flex-col justify-between rounded-xl border border-[#E4E1D8] bg-white p-3.5 dark:border-[#23312B] dark:bg-[#131C19]"
+                >
+                  <div>
+                    <img
+                      src={book.coverUrl}
+                      alt={book.title}
+                      referrerPolicy="no-referrer"
+                      className="aspect-[3/4] w-full rounded-lg object-cover"
+                    />
+                    <p className="mt-2 font-mono-num text-[11px] text-[#526059]">
+                      #{book.order ?? 1} · {catName} · {book.active !== false ? 'সক্রিয়' : 'লুকানো'}
+                    </p>
+                    <h3 className="mt-1 text-sm font-semibold text-[#17201C] dark:text-[#EDF2EF]">
+                      {book.title}
+                    </h3>
+                    <p className="text-xs text-[#526059] dark:text-[#9CAEA6]">{book.author}</p>
+                  </div>
+                  <div className="mt-3 flex gap-1.5 border-t border-[#EEECE5] pt-2.5 dark:border-[#1E2A25]">
+                    <button
+                      type="button"
+                      onClick={() => downloadBookAsPdf(book, catName)}
+                      className="rounded-md border border-[#14533C]/40 px-2 py-1 text-[11px] font-medium text-[#14533C] dark:text-[#6EE7B7] cursor-pointer"
+                    >
+                      PDF পরীক্ষা
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingBook(book)}
+                      className="flex-1 rounded-md border border-[#D8D4C8] py-1 text-xs font-medium cursor-pointer"
+                    >
+                      সম্পাদনা
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBookFromDb(book.id)}
+                      className="rounded-md border border-[#DC2626]/30 px-2 py-1 text-xs text-[#DC2626] cursor-pointer"
+                      aria-label="বই মুছুন"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4C: BLOGS & AUTO-QUIZ MANAGEMENT */}
+      {activeTab === 'blogs' && (
+        <div className="mt-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#17201C] dark:text-[#EDF2EF]">
+                ব্লগ পোস্ট ও স্বয়ংক্রিয় কুইজ ভান্ডার ব্যবস্থাপনা
+              </h2>
+              <p className="text-xs text-[#526059] dark:text-[#9CAEA6]">
+                নতুন ব্লগ তৈরি বা সম্পাদনা করলে তদানুযায়ী কুইজ প্রশ্ন স্বয়ংক্রিয়ভাবে কুইজ ভান্ডারে যুক্ত ও হালনাগাদ হবে।
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingBlogIsEdit(false);
+                setBlogQuizDraft(null);
+                setEditingBlog({
+                  id: `blog-${Date.now()}`,
+                  title: '',
+                  categoryId: categories[0]?.id || 'quran',
+                  excerpt: '',
+                  content: '',
+                  reference: '',
+                  coverUrl: AVAILABLE_MEDIA_ASSETS[0].url,
+                  authorUid: user.uid,
+                  authorName: user.displayName || 'অ্যাডমিন সম্পাদক',
+                  active: true,
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#14533C] px-4 py-2 text-xs font-semibold text-white dark:bg-[#10B981] dark:text-[#081C15] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>নতুন ব্লগ ও অটো-কুইজ লিখুন</span>
+            </button>
+          </div>
+
+          {editingBlog && (
+            <div className="rounded-xl border border-[#14533C]/40 bg-white p-5 dark:border-[#10B981]/40 dark:bg-[#131C19]">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-[#526059]">ব্লগের শিরোনাম *</label>
+                  <input
+                    type="text"
+                    value={editingBlog.title}
+                    onChange={(e) => setEditingBlog({ ...editingBlog, title: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#526059]">বিষয়</label>
+                  <select
+                    value={editingBlog.categoryId}
+                    onChange={(e) =>
+                      setEditingBlog({ ...editingBlog, categoryId: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.bn.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  placeholder="তথ্যসূত্র (ঐচ্ছিক)"
+                  value={editingBlog.reference ?? ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, reference: e.target.value })}
+                  className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                />
+                <input
+                  type="text"
+                  placeholder="প্রচ্ছদ ছবির URL"
+                  value={editingBlog.coverUrl ?? ''}
+                  onChange={(e) => setEditingBlog({ ...editingBlog, coverUrl: e.target.value })}
+                  className="w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+                />
+              </div>
+
+              <textarea
+                rows={4}
+                placeholder="ব্লগের মূল প্রবন্ধ..."
+                value={editingBlog.content}
+                onChange={(e) => setEditingBlog({ ...editingBlog, content: e.target.value })}
+                className="mt-3 w-full rounded-lg border border-[#D8D4C8] bg-[#FAF9F6] px-3 py-2 text-xs dark:border-[#2A3A33] dark:bg-[#0D1311]"
+              />
+
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const catName =
+                      categories.find((c) => c.id === editingBlog.categoryId)?.bn.name ??
+                      editingBlog.categoryId;
+                    setBlogQuizDraft(
+                      generateQuizFromBlog({
+                        title: editingBlog.title,
+                        categoryId: editingBlog.categoryId,
+                        categoryName: catName,
+                        content: editingBlog.content,
+                        reference: editingBlog.reference,
+                        difficulty: 'intermediate',
+                      })
+                    );
+                  }}
+                  className="rounded-lg border border-[#14533C] px-3 py-1.5 text-xs font-semibold text-[#14533C] dark:border-[#6EE7B7] dark:text-[#6EE7B7] cursor-pointer"
+                >
+                  ব্লগ থেকে অটো-কুইজ প্রশ্ন প্রিভিউ / তৈরি করুন
+                </button>
+              </div>
+
+              {blogQuizDraft && (
+                <div className="mt-3 space-y-2 rounded-lg border border-[#14533C]/30 bg-[#F4F9F6] p-3.5 dark:bg-[#0E221B]">
+                  <input
+                    type="text"
+                    value={blogQuizDraft.bn.question}
+                    onChange={(e) =>
+                      setBlogQuizDraft({
+                        ...blogQuizDraft,
+                        bn: { ...blogQuizDraft.bn, question: e.target.value },
+                      })
+                    }
+                    className="w-full rounded border border-[#D8D4C8] bg-white px-2.5 py-1.5 text-xs dark:border-[#2A3A33] dark:bg-[#131C19]"
+                  />
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {[0, 1, 2, 3].map((optIdx) => (
+                      <div key={optIdx} className="flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="admin-blog-quiz-correct"
+                          checked={blogQuizDraft.correctIndex === optIdx}
+                          onChange={() =>
+                            setBlogQuizDraft({ ...blogQuizDraft, correctIndex: optIdx })
+                          }
+                        />
+                        <input
+                          type="text"
+                          value={blogQuizDraft.bn.options[optIdx]}
+                          onChange={(e) => {
+                            const nextOpts = [...blogQuizDraft.bn.options] as [
+                              string,
+                              string,
+                              string,
+                              string,
+                            ];
+                            nextOpts[optIdx] = e.target.value;
+                            setBlogQuizDraft({
+                              ...blogQuizDraft,
+                              bn: { ...blogQuizDraft.bn, options: nextOpts },
+                            });
+                          }}
+                          className="flex-1 rounded border border-[#D8D4C8] bg-white px-2 py-1 text-xs dark:border-[#2A3A33] dark:bg-[#131C19]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBlog(null);
+                    setBlogQuizDraft(null);
+                  }}
+                  className="rounded-lg border border-[#D8D4C8] px-4 py-2 text-xs cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveBlogWithAutoQuiz}
+                  disabled={busy}
+                  className="rounded-lg bg-[#14533C] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                >
+                  ব্লগ ও অটো-কুইজ সেভ করুন
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {blogs.map((blog) => {
+              const catName =
+                categories.find((c) => c.id === blog.categoryId)?.bn.name ?? blog.categoryId;
+              return (
+                <div
+                  key={blog.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[#E4E1D8] bg-white p-4 dark:border-[#23312B] dark:bg-[#131C19] sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <p className="font-mono-num text-[11px] text-[#526059]">
+                      {blog.id} · {catName} · লেখক: {blog.authorName} · সংযুক্ত কুইজ:{' '}
+                      {blog.linkedQuestionIds?.length ?? 0}টি
+                    </p>
+                    <h3 className="mt-0.5 text-sm font-semibold text-[#17201C] dark:text-[#EDF2EF]">
+                      {blog.title}
+                    </h3>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingBlogIsEdit(true);
+                        setEditingBlog(blog);
+                        setBlogQuizDraft(null);
+                      }}
+                      className="rounded-md border border-[#D8D4C8] px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      সম্পাদনা
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteBlogFromDb(blog)}
+                      className="rounded-md border border-[#DC2626]/30 px-2.5 py-1.5 text-xs text-[#DC2626] cursor-pointer"
+                      aria-label="ব্লগ মুছুন"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

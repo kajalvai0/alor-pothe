@@ -31,6 +31,30 @@ export const AVAILABLE_MEDIA_ASSETS = [
     labelEn: 'Scholar Study Desk',
     url: '/src/assets/images/scholar_compass_stilllife_1796080748392.jpg',
   },
+  {
+    id: 'cover-quran',
+    labelBn: 'প্রচ্ছদ: আলোর দিশারী',
+    labelEn: 'Book Cover Quran',
+    url: '/src/assets/images/book_cover_quran_light_1796488596506.jpg',
+  },
+  {
+    id: 'cover-seerah',
+    labelBn: 'প্রচ্ছদ: সীরাহ ও পথচলা',
+    labelEn: 'Book Cover Seerah',
+    url: '/src/assets/images/book_cover_seerah_compass_1796488596994.jpg',
+  },
+  {
+    id: 'cover-science',
+    labelBn: 'প্রচ্ছদ: বিজ্ঞানের স্বর্ণযুগ',
+    labelEn: 'Book Cover Science',
+    url: '/src/assets/images/book_cover_golden_science_1796488595944.jpg',
+  },
+  {
+    id: 'cover-ethics',
+    labelBn: 'প্রচ্ছদ: সার্বজনীন নৈতিকতা',
+    labelEn: 'Book Cover Ethics',
+    url: '/src/assets/images/book_cover_universal_ethics_1796488595559.jpg',
+  },
 ];
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -39,6 +63,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   navLabelsBn: {
     home: 'হোম',
     study: 'পাঠাগার',
+    blog: 'ব্লগ',
     leaderboard: 'লিডারবোর্ড',
     about: 'সম্পর্কে',
     startQuiz: 'কুইজ শুরু',
@@ -46,6 +71,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   navLabelsEn: {
     home: 'Home',
     study: 'Study Library',
+    blog: 'Blog',
     leaderboard: 'Leaderboard',
     about: 'About',
     startQuiz: 'Start Quiz',

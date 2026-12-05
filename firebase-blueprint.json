@@ -67,7 +67,7 @@
     },
     "QuizQuestionDoc": {
       "title": "QuizQuestionDoc",
-      "description": "Bilingual quiz question with options, explanation, hint, and source reference.",
+      "description": "Bilingual quiz question with options, explanation, hint, source reference, and optional linked blog metadata.",
       "type": "object",
       "properties": {
         "categoryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -76,9 +76,50 @@
         "active": { "type": "boolean" },
         "bn": { "type": "object" },
         "en": { "type": "object" },
+        "blogId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["categoryId", "difficulty", "correctIndex", "active", "bn", "en", "updatedAt"]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "Book catalog item in the Study Library with cover artwork and downloadable PDF content.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coverUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "pdfUrl": { "type": "string", "maxLength": 500 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "pagesEstimate": { "type": "number" },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "author", "categoryId", "coverUrl", "summary", "content", "active", "order", "updatedAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Topic-based blog article whose key facts automatically seed the quiz question bank.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "excerpt": { "type": "string", "maxLength": 400 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 25000 },
+        "reference": { "type": "string", "maxLength": 240 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "linkedQuestionIds": { "type": "array" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "categoryId", "excerpt", "content", "authorUid", "authorName", "active", "createdAt", "updatedAt"]
     },
     "LeaderboardScore": {
       "title": "LeaderboardScore",
@@ -127,7 +168,15 @@
     },
     "/questions/{questionId}": {
       "schema": { "$ref": "#/entities/QuizQuestionDoc" },
-      "description": "Bilingual quiz question bank."
+      "description": "Bilingual quiz question bank including auto-generated blog questions."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryBook" },
+      "description": "Downloadable PDF book collection in the Study Library."
+    },
+    "/blogs/{blogId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Community & admin topic blogs paired with auto-generated quiz questions."
     },
     "/leaderboard/{entryId}": {
       "schema": { "$ref": "#/entities/LeaderboardScore" },
